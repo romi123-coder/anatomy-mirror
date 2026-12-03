@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anatomy Mirror</title>
+<style>
+  :root { --bg:#0b0d10; --card:#14181d; --edge:#252b33; --text:#f1f4f6; --soft:#93a0ad;
+          --main:#39e0c2; --warn:#ff7a6b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--text);
+               font:15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  .page { display:flex; gap:18px; padding:18px; align-items:flex-start; justify-content:center; }
+  .left { flex:1 1 auto; min-width:0; display:flex; justify-content:center; }
+  .stage { position:relative; width:min(100%, calc((100vh - 36px) * var(--ar, 1.3333)));
+           aspect-ratio:var(--ar, 1.3333); background:#050607; border:1px solid var(--edge);
+           border-radius:14px; overflow:hidden; }
+  .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  /* camera and 3D are flipped so it behaves like a mirror. The text layer (hud) is not. */
+  #cam, #gl { transform:scaleX(-1); }
+  .stage canvas { pointer-events:none; }
+  #welcome { position:absolute; inset:0; display:flex; flex-direction:column; gap:14px; align-items:center;
+             justify-content:center; text-align:center; padding:24px; }
+  #welcome h2 { margin:0; font-size:32px; letter-spacing:.02em; }
+  #welcome p { margin:0; max-width:44ch; color:var(--soft); }
+  button { font:inherit; cursor:pointer; }
+  .go { font-weight:700; font-size:17px; padding:12px 24px; border:0; border-radius:10px;
+        background:var(--main); color:#04221d; }
+  .go:disabled { opacity:.55; cursor:default; }
+  .side { flex:0 0 320px; display:flex; flex-direction:column; gap:12px; }
+  .side h1 { margin:0; font-size:23px; }
+  .side h1 span { color:var(--main); }
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:12px; padding:13px 14px; }
+  .card h3 { margin:0 0 10px; font-size:12px; letter-spacing:.08em; text-transform:uppercase;
+             color:var(--soft); font-weight:600; }
+  #status { font-weight:600; font-size:14px; }
+  #status.good { color:var(--main); } #status.bad { color:var(--warn); }
+  .toggles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .toggles label { display:flex; align-items:center; gap:8px; padding:7px 9px; border:1px solid var(--edge);
+                   border-radius:9px; background:#0d1014; cursor:pointer; font-size:14px; }
+  .toggles i { width:10px; height:10px; border-radius:50%; flex:none; }
+  input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--main); }
+  .two { display:flex; gap:8px; }
+  .two button { flex:1; padding:8px; border-radius:9px; border:1px solid var(--edge); background:#0d1014;
+                color:var(--text); font-size:14px; }
+  .two button.on { background:var(--main); border-color:var(--main); color:#04221d; font-weight:700; }
+  .line { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; font-size:14px; }
+  .line input[type=range] { flex:0 0 48%; accent-color:var(--main); }
+  select { flex:0 0 62%; min-width:0; font:inherit; font-size:14px; color:var(--text); background:#0d1014;
+           border:1px solid var(--edge); border-radius:8px; padding:6px 8px; }
+  .wide { width:100%; padding:10px; border-radius:9px; border:1px solid var(--edge); background:#0d1014;
+          color:var(--text); font-weight:600; }
+  .wide:hover, .two button:hover { border-color:var(--main); }
+  .link { background:none; border:0; padding:0; margin-top:10px; color:var(--main); font-size:13px; }
+  .note { margin:0; font-size:12px; color:var(--soft); }
+  body.clean .side, body.clean #welcome { display:none; } body.clean .left { display:block; } body.clean .page { padding:0; display:block; }
+  body.clean .stage { width:100vw; height:100vh; border:0; border-radius:0; aspect-ratio:auto; }
+  [hidden] { display:none !important; }
+  @media (max-width:900px) { .page { flex-direction:column; align-items:stretch; } .side { flex:none; } .stage { width:100%; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="left">
+    <div class="stage" id="stage">
+      <video id="cam" playsinline muted autoplay></video>
+      <canvas id="gl"></canvas>
+      <canvas id="hud"></canvas>
+      <div id="welcome">
+        <h2>Anatomy Mirror</h2>
+        <p>Look inside your own head. Your skull, brain and face muscles follow you live, with every part named in English and Roman Urdu.</p>
+        <button class="go" id="startBtn">Turn on camera</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <h1>Anatomy <span>Mirror</span></h1>
+    <div class="card"><div id="status">Press "Turn on camera" and allow it.</div></div>
+
+    <div class="card">
+      <h3>What to show</h3>
+      <div class="toggles">
+        <label><input type="checkbox" id="on_skull"><i style="background:#d6ecff"></i>Skull</label>
+        <label><input type="checkbox" id="on_brain"><i style="background:#ff9ec4"></i>Brain</label>
+        <label><input type="checkbox" id="on_muscles"><i style="background:#ff6a55"></i>Muscles</label>
+        <label><input type="checkbox" id="on_eyes"><i style="background:#ffe98a"></i>Eyes</label>
+        <label><input type="checkbox" id="on_hands"><i style="background:#bff5ea"></i>Hand bones</label>
+        <label><input type="checkbox" id="on_labels"><i style="background:#39e0c2"></i>Names</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Look</h3>
+      <div class="two" id="look">
+        <button data-look="xray">X-ray glow</button>
+        <button data-look="solid">Solid</button>
+      </div>
+      <div class="line"><label for="glow">Brightness</label><input type="range" id="glow" min="0.4" max="2.2" step="0.01"></div>
+    </div>
+
+    <div class="card">
+      <h3>Mixed reality</h3>
+      <div class="line" style="margin-top:0"><label for="real">Real me showing through</label><input type="range" id="real" min="0" max="1" step="0.01"></div>
+      <div class="line"><label for="feather">Edge feather</label><input type="range" id="feather" min="0" max="1" step="0.01"></div>
+      <div class="line">
+        <label for="reveal">Reveal</label>
+        <select id="reveal">
+          <option value="whole">Whole head</option>
+          <option value="left">Left half only</option>
+          <option value="right">Right half only</option>
+          <option value="top">Top of the head only</option>
+          <option value="bottom">Lower face only</option>
+          <option value="lens">X-ray lens (follows your fingertip)</option>
+        </select>
+      </div>
+      <div class="line" id="cutLine"><label for="cut" id="cutName">Cut position</label><input type="range" id="cut" min="0" max="1" step="0.005"></div>
+    </div>
+
+    <div class="card">
+      <h3>Fit to my head</h3>
+      <div class="line" style="margin-top:0"><label for="size">Size</label><input type="range" id="size" min="0.75" max="1.3" step="0.005"></div>
+      <div class="line"><label for="up">Up / down</label><input type="range" id="up" min="-4" max="4" step="0.1"></div>
+      <div class="line"><label for="fwd">Forward / back</label><input type="range" id="fwd" min="-4" max="4" step="0.1"></div>
+      <button class="link" id="resetFit" type="button">Reset fit</button>
+    </div>
+
+    <div class="card">
+      <button class="wide" id="snap" type="button">Save a photo</button>
+    </div>
+
+    <p class="note">This is a real 3D anatomy dataset of one adult, scaled and pinned to your head. It shows where parts usually sit. It is not a scan of you and not a medical tool. Your video stays on this computer and is never uploaded.</p>
+    <p class="note">Anatomy models: BodyParts3D, © The Database Center for Life Science, licensed under CC Attribution-Share Alike 2.1 Japan. Models were simplified and re-aligned; the changed model files are shared under the same licence.</p>
+    <p class="note">Made by Roman with Claude.</p>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+
+THREE.ColorManagement.enabled = false;   // use the colours below exactly as written
+
+const el = id => document.getElementById(id);
+const cam = el("cam"), stage = el("stage"), statusBox = el("status");
+const say = (text, kind) => { statusBox.textContent = text; statusBox.className = kind || ""; };
+
+// "?demo" in the address shows a test head without a camera (used for checking the page).
+const DEMO = new URLSearchParams(location.search).has("demo");
+const MEDIAPIPE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL_HOME = "https://storage.googleapis.com/mediapipe-models/";
+
+// ---------------------------------------------------------------- settings
+const START = { skull:true, brain:false, muscles:false, eyes:true, hands:true, labels:true,
+                look:"xray", glow:1, real:0.15, feather:0.25, reveal:"whole", cut:0.5, size:1, up:0, fwd:0 };
+const S = { ...START };
+try { Object.assign(S, JSON.parse(localStorage.getItem("anatomyMirror") || "{}")); } catch (e) {}
+const PAGE = new URLSearchParams(location.search);
+const LAB = DEMO ? +PAGE.get("lab") || 1 : 1;      // bigger names for test pictures
+const CLEAN = DEMO && PAGE.has("clean");          // picture mode: only the 3D view, no test dots
+if (DEMO) { try { Object.assign(S, START, JSON.parse(PAGE.get("set") || "{}")); } catch (e) {} }
+if (CLEAN) document.body.classList.add("clean");
+const remember = () => { if (DEMO) return; try { localStorage.setItem("anatomyMirror", JSON.stringify(S)); } catch (e) {} };
+const SWITCHES = ["skull", "brain", "muscles", "eyes", "hands", "labels"];
+const SLIDERS = ["glow", "real", "feather", "cut", "size", "up", "fwd"];
+function showSettings() {
+  for (const k of SWITCHES) el("on_" + k).checked = S[k];
+  for (const k of SLIDERS) el(k).value = S[k];
+  for (const b of el("look").children) b.classList.toggle("on", b.dataset.look === S.look);
+  el("reveal").value = S.reveal;
+  el("cutLine").hidden = S.reveal === "whole";
+  el("cutName").textContent = S.reveal === "lens" ? "Lens size" : "Cut position";
+}
+el("reveal").onchange = e => { S.reveal = e.target.value; S.cut = 0.5; remember(); showSettings(); };
+for (const k of SWITCHES) el("on_" + k).onchange = e => { S[k] = e.target.checked; remember(); };
+for (const k of SLIDERS) el(k).oninput = e => { S[k] = parseFloat(e.target.value); remember(); };
+for (const b of el("look").children) b.onclick = () => { S.look = b.dataset.look; remember(); showSettings(); applyLook(); };
+el("resetFit").onclick = () => { S.size = 1; S.up = 0; S.fwd = 0; remember(); showSettings(); };
+showSettings();
+
+// ---------------------------------------------------------------- 3D scene
+let W = 960, H = 720;
+const renderer = new THREE.WebGLRenderer({ canvas: el("gl"), alpha: true, antialias: true });
+renderer.setPixelRatio(1);
+renderer.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+// MediaPipe's head position assumes this exact camera: 63 degree view, sitting at 0,0,0.
+const eye = new THREE.PerspectiveCamera(63, W / H, 1, 10000);
+const head = new THREE.Group();   head.matrixAutoUpdate = false; head.visible = false;
+const fit = new THREE.Group();    head.add(fit);
+const jawHinge = new THREE.Group(); fit.add(jawHinge);
+scene.add(head);
+
+const COLORS = { skull:[0xd6ecff, 0xe9e2cf], jaw:[0xd6ecff, 0xe9e2cf], brain:[0xff9ec4, 0xe8a2b4],
+                 muscles:[0xff6a55, 0xb8473c], eyes:[0xffe98a, 0xf4f1e6] };   // [x-ray, solid]
+// values every material shares: where the head is, and which part of it is revealed
+const SHARED = { uToHead: { value: new THREE.Matrix4() }, uMode: { value: 0 }, uCut: { value: 0 },
+                 uLens: { value: new THREE.Vector3() }, uFeather: { value: 0.25 } };
+// many folded surfaces add up to plain white in x-ray, so busy layers are dimmed
+const XRAY_GAIN = { skull: 1, jaw: 1, eyes: 1, brain: 0.3, muscles: 0.55 };
+const VERTEX = `
+  uniform mat4 uToHead;
+  varying vec3 vNormal; varying vec3 vToEye; varying vec3 vLocal;
+  void main() {
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vLocal = (uToHead * world).xyz;            // the same point measured from the head (cm)
+    vec4 p = viewMatrix * world;
+    vNormal = normalize(normalMatrix * normal);
+    vToEye = normalize(-p.xyz);
+    gl_Position = projectionMatrix * p;
+  }`;
+const FRAGMENT = `
+  uniform vec3 uColor; uniform vec3 uLens;
+  uniform float uSolid, uGlow, uHull, uDark, uFeather, uMode, uCut;
+  varying vec3 vNormal; varying vec3 vToEye; varying vec3 vLocal;
+  void main() {
+    // "reveal": d is how far this pixel is inside the revealed area. Below 0 = outside = not drawn.
+    float d = 1000.0, soft = 3.0;
+    if (uMode < 0.5) d = 1000.0;
+    else if (uMode < 1.5) d = vLocal.x - uCut;        // left half
+    else if (uMode < 2.5) d = uCut - vLocal.x;        // right half
+    else if (uMode < 3.5) d = vLocal.y - uCut;        // top of the head
+    else if (uMode < 4.5) d = uCut - vLocal.y;        // lower face
+    else { d = uLens.z - distance(gl_FragCoord.xy, uLens.xy); soft = uLens.z * 0.45; }   // round lens
+    if (d < 0.0) discard;
+    float fade = uMode < 0.5 ? 1.0 : smoothstep(0.0, max(uFeather * soft, 0.001), d);
+
+    vec3 n = normalize(vNormal);
+    if (!gl_FrontFacing) n = -n;
+    float facing = abs(dot(n, normalize(vToEye)));
+    if (uHull > 0.5) {
+      // the dark "window" over your real head. Edge feather makes its outline soft.
+      float rim = smoothstep(0.0, 0.02 + uFeather * 0.8, facing);
+      gl_FragColor = vec4(0.012, 0.024, 0.04, uDark * rim * fade);
+    } else if (uSolid > 0.5) {
+      float light = 0.28 + 0.72 * max(dot(n, normalize(vec3(0.35, 0.55, 1.0))), 0.0);
+      gl_FragColor = vec4(uColor * light * min(uGlow, 1.4), 1.0);
+    } else {
+      // x-ray: edges that turn away from you glow, flat parts facing you stay faint
+      float edge = pow(1.0 - facing, 2.2);
+      float a = (0.07 + edge) * uGlow * fade;
+      gl_FragColor = vec4(uColor * a, a);
+    }
+  }`;
+let hull = null;       // dark egg shape around the head; how dark = 1 - "real me showing through"
+const parts = {};      // layer name -> mesh
+let META = null;
+const labelDots = [];  // { en, ur, layer, anchor (Object3D), dir }
+
+async function loadAnatomy() {
+  const [meta, buf] = await Promise.all([
+    fetch("anatomy.json").then(r => r.json()),
+    fetch("anatomy.bin").then(r => r.arrayBuffer()),
+  ]);
+  META = meta;
+  const lo = meta.min, span = meta.max.map((m, i) => m - lo[i]);
+  for (const [name, L] of Object.entries(meta.layers)) {
+    const packed = new Uint16Array(buf.slice(L.vOff, L.vOff + L.vCount * 6));
+    const pos = new Float32Array(L.vCount * 3);
+    for (let i = 0; i < pos.length; i++) pos[i] = lo[i % 3] + packed[i] / 65535 * span[i % 3];
+    const index = L.u32 ? new Uint32Array(buf.slice(L.iOff, L.iOff + L.iCount * 4))
+                        : new Uint16Array(buf.slice(L.iOff, L.iOff + L.iCount * 2));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    g.computeVertexNormals();
+    const mat = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide,
+      uniforms: { ...SHARED, uColor: { value: new THREE.Color() }, uSolid: { value: 0 }, uGlow: { value: 1 },
+                  uHull: { value: 0 }, uDark: { value: 0 } } });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.frustumCulled = false;
+    parts[name] = mesh;
+    if (name === "jaw") { mesh.position.set(-meta.jawPivot[0], -meta.jawPivot[1], -meta.jawPivot[2]); jawHinge.add(mesh); }
+    else fit.add(mesh);
+  }
+  jawHinge.position.fromArray(meta.jawPivot);
+  hull = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.FrontSide, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { ...SHARED, uColor: { value: new THREE.Color() }, uSolid: { value: 0 }, uGlow: { value: 1 },
+                uHull: { value: 1 }, uDark: { value: 0.85 } } }));
+  hull.position.set(0, 3.6, -3.6); hull.scale.set(9.7, 13.3, 11.3);
+  hull.renderOrder = -1; hull.frustumCulled = false;
+  fit.add(hull);
+  for (const l of meta.labels) {
+    const anchor = new THREE.Object3D();
+    anchor.position.fromArray(l.p);
+    (l.jaw ? parts.jaw : fit).add(anchor);
+    labelDots.push({ en: l.en, ur: l.ur, layer: l.layer, anchor, dir: new THREE.Vector3().fromArray(l.d) });
+  }
+  if (DEMO && !CLEAN) {   // dots of MediaPipe's reference face, to check that the skull sits inside it
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(meta.canon), 3));
+    head.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x39e0c2, size: 3, sizeAttenuation: false })));
+  }
+  applyLook();
+}
+
+function applyLook() {
+  const solid = S.look === "solid";
+  for (const [name, mesh] of Object.entries(parts)) {
+    const m = mesh.material;
+    m.uniforms.uSolid.value = solid ? 1 : 0;
+    m.uniforms.uColor.value.setHex(COLORS[name][solid ? 1 : 0]);
+    m.blending = solid ? THREE.NormalBlending : THREE.AdditiveBlending;
+    m.transparent = !solid; m.depthWrite = solid; m.depthTest = solid;
+    m.needsUpdate = true;
+  }
+}
+
+function setSize(w, h) {
+  W = w; H = h;
+  stage.style.setProperty("--ar", (W / H).toFixed(4));
+  renderer.setSize(W, H, false);
+  eye.aspect = W / H; eye.updateProjectionMatrix();
+  el("hud").width = W; el("hud").height = H;
+}
+
+// ---------------------------------------------------------------- tracking
+let faceTool = null, handTool = null;
+const want = { pos: new THREE.Vector3(), rot: new THREE.Quaternion(), scl: new THREE.Vector3(1, 1, 1), jaw: 0 };
+const now_ = { pos: new THREE.Vector3(), rot: new THREE.Quaternion(), scl: new THREE.Vector3(1, 1, 1), jaw: 0 };
+let faceSeenAt = -1e9, firstFace = true, hands = [], lastVideoTime = -1, frameNo = 0;
+const tmpM = new THREE.Matrix4();
+
+async function startCamera() {
+  const btn = el("startBtn");
+  btn.disabled = true;
+  try {
+    say("Asking for the camera...");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false });
+    cam.srcObject = stream;
+    await cam.play();
+    setSize(cam.videoWidth || 1280, cam.videoHeight || 720);
+    say("Loading the face and hand trackers (first time takes a little while)...");
+    const vision = await import(MEDIAPIPE + "/vision_bundle.mjs");
+    const files = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE + "/wasm");
+    const make = (Tool, model, extra) => Tool.createFromOptions(files, {
+      baseOptions: { modelAssetPath: MODEL_HOME + model, delegate: "GPU" }, runningMode: "VIDEO", ...extra });
+    faceTool = await make(vision.FaceLandmarker, "face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    handTool = await make(vision.HandLandmarker, "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      { numHands: 2 });
+    el("welcome").hidden = true;
+    say("Running. Look at the camera, open your mouth, hold up a hand.", "good");
+  } catch (err) {
+    console.error(err);
+    btn.disabled = false;
+    const denied = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
+    const none = err && (err.name === "NotFoundError" || err.name === "OverconstrainedError");
+    say(denied ? "Camera was blocked. Allow the camera for this page and try again."
+      : none ? "No camera was found on this computer."
+      : "Could not start: " + (err && err.message ? err.message : err), "bad");
+  }
+}
+el("startBtn").onclick = startCamera;
+
+function track(t) {
+  if (!faceTool || cam.readyState < 2 || cam.currentTime === lastVideoTime) return;
+  lastVideoTime = cam.currentTime;
+  frameNo++;
+  const f = faceTool.detectForVideo(cam, t);
+  const m = f.facialTransformationMatrixes && f.facialTransformationMatrixes[0];
+  if (m) {
+    tmpM.fromArray(m.data).decompose(want.pos, want.rot, want.scl);
+    const shapes = f.faceBlendshapes && f.faceBlendshapes[0] ? f.faceBlendshapes[0].categories : [];
+    const jaw = shapes.find(c => c.categoryName === "jawOpen");
+    want.jaw = jaw ? jaw.score : 0;
+    faceSeenAt = t;
+  }
+  const needHands = S.hands || S.reveal === "lens";
+  if (needHands && frameNo % 2 === 0) hands = handTool.detectForVideo(cam, t).landmarks || [];
+  if (!needHands) hands = [];
+}
+
+const DEMO_HAND = [[.50,.95],[.38,.86],[.28,.76],[.21,.66],[.15,.57],[.40,.60],[.37,.44],[.355,.34],[.345,.25],
+  [.50,.58],[.50,.40],[.50,.29],[.50,.19],[.59,.60],[.62,.44],[.635,.34],[.645,.25],[.67,.65],[.72,.53],[.75,.45],[.775,.38]];
+function demoPose(t) {
+  const s = t / 1000;
+  const q = new URLSearchParams(location.search);
+  const yaw = q.has("yaw") ? parseFloat(q.get("yaw")) : Math.sin(s * 0.7) * 0.6;
+  const pitch = q.has("pitch") ? parseFloat(q.get("pitch")) : Math.sin(s * 0.45) * 0.15;
+  if (q.has("dist")) want.pos.set(parseFloat(q.get("px") || 0), parseFloat(q.get("py") || -3), -parseFloat(q.get("dist"))); else want.pos.set(-7, 0, -52);
+  want.rot.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+  want.jaw = q.has("jaw") ? parseFloat(q.get("jaw")) : (Math.sin(s * 1.6) + 1) / 2;
+  faceSeenAt = t;
+  const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
+  const hx = q.has("handx") ? parseFloat(q.get("handx")) : 0.02;
+  hands = CLEAN && !q.has("handx") ? [] : [DEMO_HAND.map(([x, y]) => ({ x: hx + x * num("handw", 0.3), y: num("handy", 0.3) + y * num("handh", 0.6) }))];
+}
+
+// ---------------------------------------------------------------- drawing
+const hud = el("hud").getContext("2d");
+const v3 = new THREE.Vector3(), v3b = new THREE.Vector3(), q4 = new THREE.Quaternion();
+const focal = () => (H / 2) / Math.tan(THREE.MathUtils.degToRad(63 / 2));
+// 3D point (already in camera space) -> pixel on the un-flipped picture
+function toPixel(p) { const f = focal(); return [W / 2 + p.x / -p.z * f, H / 2 - p.y / -p.z * f]; }
+
+// ---- reveal: which part of the head is shown ----
+const MODES = { whole: 0, left: 1, right: 2, top: 3, bottom: 4, lens: 5 };
+const lens = { x: 0, y: 0, r: 0, seenAt: -1e9 };       // in picture pixels (not flipped), y going down
+const mixNum = (a, b, t) => a + (b - a) * t;
+function updateReveal(t) {
+  const mode = MODES[S.reveal] || 0;
+  SHARED.uMode.value = mode; SHARED.uFeather.value = S.feather;
+  // "cut position" 0..1 = how much is revealed. The head is about 19 cm wide and 27 cm tall.
+  SHARED.uCut.value = mode === 1 ? mixNum(9.5, -9.5, S.cut) : mode === 2 ? mixNum(-9.5, 9.5, S.cut)
+                    : mode === 3 ? mixNum(17, -10, S.cut) : mixNum(-10, 17, S.cut);
+  if (mode === 5) {
+    const tip = hands[0] && hands[0][8];               // point 8 = tip of the index finger
+    if (tip) {
+      const k = t - lens.seenAt > 400 ? 1 : 0.5;
+      lens.x += (tip.x * W - lens.x) * k; lens.y += (tip.y * H - lens.y) * k; lens.seenAt = t;
+    }
+    lens.r = t - lens.seenAt < 400 ? H * mixNum(0.06, 0.36, S.cut) : 0;
+    SHARED.uLens.value.set(lens.x, H - lens.y, lens.r);
+  }
+}
+// is this point (measured from the head, and its picture pixel) inside the revealed area?
+function isRevealed(local, px, py) {
+  const m = SHARED.uMode.value, c = SHARED.uCut.value;
+  return m === 0 ? true : m === 1 ? local.x > c : m === 2 ? local.x < c : m === 3 ? local.y > c
+       : m === 4 ? local.y < c : Math.hypot(px - lens.x, py - lens.y) < lens.r;
+}
+function drawLensRing() {
+  if (S.reveal !== "lens" || lens.r <= 0 || !head.visible) return;
+  hud.strokeStyle = "rgba(57,224,194,0.9)"; hud.lineWidth = Math.max(2, H / 300);
+  hud.beginPath(); hud.arc(W - lens.x, lens.y, lens.r, 0, 7); hud.stroke();
+}
+
+// one bone, drawn as a shaft with a knob at each end
+function bone(ctx, ax, ay, bx, by, r) {
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+  if (len < 2) return;
+  const gap = Math.min(len * 0.1, r * 0.9);
+  ctx.save();
+  ctx.translate(ax, ay); ctx.rotate(Math.atan2(dy, dx));
+  ctx.beginPath();
+  ctx.ellipse(gap + r, 0, r * 1.15, r * 1.3, 0, 0, 7);
+  ctx.ellipse(len - gap - r * 0.9, 0, r * 1.0, r * 1.15, 0, 0, 7);
+  ctx.rect(gap + r, -r * 0.72, Math.max(len - 2 * gap - 1.9 * r, 0), r * 1.44);
+  ctx.fill();
+  ctx.restore();
+}
+const FINGERS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+function drawHands() {
+  for (const lm of hands) {
+    const P = lm.map(p => [(1 - p.x) * W, p.y * H]);                  // flipped, to match the mirror
+    const palm = Math.hypot(P[9][0] - P[0][0], P[9][1] - P[0][1]);
+    if (palm < 12) continue;
+    const r = palm * 0.062, mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    // dark shadow under the bones so they read against the skin
+    hud.lineCap = "round"; hud.lineJoin = "round"; hud.strokeStyle = "rgba(3,6,10,0.6)"; hud.lineWidth = r * 4.6;
+    hud.beginPath();
+    for (const f of FINGERS) { hud.moveTo(P[0][0], P[0][1]); for (const i of f) hud.lineTo(P[i][0], P[i][1]); }
+    hud.stroke();
+    hud.fillStyle = S.look === "solid" ? "rgba(233,226,207,0.96)" : "rgba(214,236,255,0.9)";
+    hud.shadowColor = "rgba(150,210,255,0.9)"; hud.shadowBlur = S.look === "solid" ? 0 : r * 2.2;
+    FINGERS.forEach((f, n) => {
+      // palm bone (metacarpal). For the thumb, points 1 to 2 already are its palm bone.
+      if (n > 0) bone(hud, ...mix(P[0], P[f[0]], 0.24), ...P[f[0]], r * 0.95);
+      for (let i = 0; i < 3; i++) bone(hud, ...P[f[i]], ...P[f[i + 1]], r * (0.92 - i * 0.1));
+    });
+    // eight small wrist bones, in two rows
+    for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) {
+      const side = mix(mix(P[0], P[5], 0.2), mix(P[0], P[17], 0.26), i / 3);
+      const c = mix(P[0], side, 0.25 + row * 0.6);
+      hud.beginPath(); hud.arc(c[0], c[1], r * 0.82, 0, 7); hud.fill();
+    }
+    hud.shadowBlur = 0;
+    if (S.labels) drawHandLabels(P, r, palm);
+  }
+}
+
+// one name tag: a dot on the part, a thin line, then English (white) and Roman Urdu (green) text
+function tag(x, y, tx, ty, side, en, ur, px) {
+  hud.textBaseline = "middle";
+  hud.strokeStyle = "rgba(57,224,194,0.9)"; hud.fillStyle = "#39e0c2"; hud.lineWidth = Math.max(1.2, H / 520);
+  hud.beginPath(); hud.moveTo(x, y); hud.lineTo(tx - side * px, ty); hud.lineTo(tx, ty); hud.stroke();
+  hud.beginPath(); hud.arc(x, y, px * 0.22, 0, 7); hud.fill();
+  hud.textAlign = side < 0 ? "right" : "left";
+  const textX = tx + side * px * 0.4;
+  hud.strokeStyle = "rgba(3,6,10,0.85)"; hud.lineWidth = px * 0.28; hud.lineJoin = "round";
+  hud.font = `700 ${px}px "Segoe UI", system-ui, sans-serif`;
+  hud.strokeText(en, textX, ty - px * 0.55); hud.fillStyle = "#ffffff"; hud.fillText(en, textX, ty - px * 0.55);
+  hud.font = `500 ${px * 0.82}px "Segoe UI", system-ui, sans-serif`;
+  hud.strokeText(ur, textX, ty + px * 0.55); hud.fillStyle = "#39e0c2"; hud.fillText(ur, textX, ty + px * 0.55);
+}
+
+const FINGER_NAMES = [["Thumb", "Angootha"], ["Index", "Shahadat ki ungli"], ["Middle", "Darmiyani ungli"],
+                      ["Ring", "Anguthi wali ungli"], ["Little", "Chhoti ungli"]];
+// names for one hand. P = the 21 hand points in pixels, r = bone thickness
+function drawHandLabels(P, r, palm) {
+  if (palm < H * 0.11) return;                                        // hand too small / far: names would not fit
+  const mid = (a, b, t = 0.5) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const px = Math.max(12, H / 44) * LAB;
+  // 1) finger names, written along each finger just past the tip
+  FINGERS.forEach((f, n) => {
+    const tip = P[f[3]], prev = P[f[2]];
+    let ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]);
+    const flip = Math.cos(ang) < -0.35;                                  // keep the text the right way up
+    hud.save();
+    hud.translate(tip[0], tip[1]); hud.rotate(flip ? ang + Math.PI : ang);
+    hud.textAlign = flip ? "right" : "left"; hud.textBaseline = "middle";
+    hud.font = `600 ${px * 0.8}px "Segoe UI", system-ui, sans-serif`;
+    const text = FINGER_NAMES[n][0] + " · " + FINGER_NAMES[n][1], off = (flip ? -1 : 1) * r * 2.2;
+    hud.strokeStyle = "rgba(3,6,10,0.85)"; hud.lineWidth = px * 0.26; hud.lineJoin = "round";
+    hud.strokeText(text, off, 0); hud.fillStyle = "#ffffff"; hud.fillText(text, off, 0);
+    hud.restore();
+  });
+  // 2) bone names, on the side of the hand that has more room
+  const xs = P.map(p => p[0]), left = Math.min(...xs), right = Math.max(...xs);
+  const room = px * 11;
+  let side = P[4][0] > P[17][0] ? -1 : 1;                             // away from the thumb and its name
+  if (side < 0 && left < room) side = 1; else if (side > 0 && W - right < room) side = -1;
+  // use the outer finger on that side (index or little finger), so lines do not cross the hand
+  const f = (P[8][0] - P[20][0]) * side > 0 ? FINGERS[1] : FINGERS[4];
+  const list = [
+    { p: mid(P[f[2]], P[f[3]]), en: "Distal phalanx", ur: "Ungli ki aakhri por" },
+    { p: mid(P[f[1]], P[f[2]]), en: "Middle phalanx", ur: "Ungli ki darmiyani por" },
+    { p: mid(P[f[0]], P[f[1]]), en: "Proximal phalanx", ur: "Ungli ki pehli por" },
+    { p: mid(P[0], P[f[0]], 0.62), en: "Metacarpals", ur: "Hatheli ki haddiyan" },
+    { p: mid(P[0], P[f[0]], 0.14), en: "Carpals", ur: "Kalai ki haddiyan" },
+  ].sort((a, b) => a.p[1] - b.p[1]);
+  const tx = (side < 0 ? left : right) + side * px * 1.6;
+  let lastY = -1e9;
+  for (const o of list) {
+    const ty = Math.min(Math.max(o.p[1], lastY + px * 2.75, px * 1.5), H - px * 1.5); lastY = ty;
+    tag(o.p[0], o.p[1], tx, ty, side, o.en, o.ur, px);
+  }
+}
+
+function drawLabels() {
+  if (!S.labels || !head.visible) return;
+  v3.set(0, 3.2, -3.4).applyMatrix4(head.matrix);
+  const centreX = W - toPixel(v3)[0];
+  const list = [];
+  for (const L of labelDots) {
+    if (!S[L.layer]) continue;
+    L.anchor.getWorldPosition(v3);
+    v3b.copy(L.dir).applyQuaternion(now_.rot);
+    if (v3b.dot(q4ToEye(v3)) < -0.05) continue;                        // on the far side of the head
+    const [px, py] = toPixel(v3);
+    if (!isRevealed(local3.copy(v3).applyMatrix4(SHARED.uToHead.value), px, py)) continue;
+    list.push({ L, x: W - px, y: py });
+  }
+  const px = Math.max(13, H / 40) * LAB, gapY = px * 2.75, reach = 13.5 * S.size * now_.scl.x / -v3.z * focal();
+  for (const side of [-1, 1]) {
+    const col = list.filter(o => (o.x < centreX ? -1 : 1) === side).sort((a, b) => a.y - b.y);
+    let lastY = -1e9;
+    for (const o of col) {
+      const ty = Math.max(o.y, lastY + gapY); lastY = ty;
+      const tx = centreX + side * reach;
+      tag(o.x, o.y, tx, ty, side, o.L.en, o.L.ur, px);
+    }
+  }
+}
+const eyeDir = new THREE.Vector3(), local3 = new THREE.Vector3();
+function q4ToEye(worldPoint) { return eyeDir.copy(worldPoint).multiplyScalar(-1).normalize(); }
+
+// ---------------------------------------------------------------- main loop
+let lastT = 0, wantPhoto = false;
+function loop(t) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(t - lastT, 100); lastT = t;
+  if (DEMO) demoPose(t); else track(t);
+
+  const seen = t - faceSeenAt < 350;
+  if (seen) {
+    const k = firstFace ? 1 : 1 - Math.exp(-dt / 45);                  // smooth out camera jitter
+    now_.pos.lerp(want.pos, k); now_.rot.slerp(want.rot, k); now_.scl.lerp(want.scl, k);
+    now_.jaw += (want.jaw - now_.jaw) * (firstFace ? 1 : 1 - Math.exp(-dt / 60));
+    firstFace = false;
+  } else firstFace = true;
+  head.visible = seen && !!META;
+  head.matrix.compose(now_.pos, now_.rot, now_.scl);
+  fit.scale.setScalar(S.size); fit.position.set(0, S.up, S.fwd);
+  jawHinge.rotation.x = Math.min(Math.max((now_.jaw - 0.04) * 1.15, 0), 1) * 0.44;   // up to about 25 degrees
+
+  if (parts.skull) {
+    parts.skull.visible = parts.jaw.visible = S.skull;
+    parts.brain.visible = S.brain; parts.muscles.visible = S.muscles; parts.eyes.visible = S.eyes;
+    for (const [name, m] of Object.entries(parts))
+      m.material.uniforms.uGlow.value = S.glow * (S.look === "solid" ? 1 : XRAY_GAIN[name]);
+  }
+  scene.updateMatrixWorld(true);
+  SHARED.uToHead.value.copy(head.matrix).invert();
+  updateReveal(t);
+  if (hull) hull.material.uniforms.uDark.value = 1 - S.real;
+  renderer.render(scene, eye);
+  hud.clearRect(0, 0, W, H);
+  if (S.hands) drawHands();
+  drawLabels();
+  drawLensRing();
+  if (wantPhoto) { wantPhoto = false; savePhoto(); }
+}
+
+function savePhoto() {
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#050607"; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(W, 0); x.scale(-1, 1);
+  if (cam.readyState >= 2) x.drawImage(cam, 0, 0, W, H);
+  x.drawImage(el("gl"), 0, 0);
+  x.restore();
+  x.drawImage(el("hud"), 0, 0);
+  c.toBlob(blob => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "anatomy-mirror.png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, "image/png");
+}
+el("snap").onclick = () => { wantPhoto = true; };
+
+if (CLEAN) {
+  setSize(+PAGE.get("w") || 1600, +PAGE.get("h") || 1200);
+  stage.style.width = W / 2 + "px"; stage.style.height = H / 2 + "px";
+} else setSize(W, H);
+loadAnatomy().then(() => {
+  if (DEMO) { el("welcome").hidden = true; say("Demo view: a test head, no camera.", "good"); }
+}).catch(err => { console.error(err); say("Could not load the anatomy files. Open this page through the local server, not by double-click.", "bad"); });
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
